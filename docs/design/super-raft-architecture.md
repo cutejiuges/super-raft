@@ -1,6 +1,6 @@
 # Super-Raft 全局技术设计
 
-设计提案 · 以本仓库 Raft `7745d783` 为基线 · [架构与源码导读](../architecture.md) · [分阶段路线与验收](../roadmap/super-raft.md)
+设计提案 · 以本仓库 Raft `7745d783` 为基线 · [架构与源码导读](../architecture.md) · [数字员工交互原型](./digital-employee.md) · [分阶段路线与验收](../roadmap/super-raft.md)
 
 **保留 Raft 的人机协作和任务执行机制。数字员工负责收件与交付，Router 串起同一件工作的多次对话。** 每个执行任务的负责人、进度和结果以 Raft Task 为准。数字员工另外记录为什么做、依据哪些消息、谁验收、最终向谁交付。
 

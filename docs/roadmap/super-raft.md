@@ -1,6 +1,6 @@
 # Super-Raft 长期演进路线
 
-配套文档　[全局技术设计](../design/super-raft-architecture.md) · [架构与源码导读](../architecture.md)
+配套文档　[全局技术设计](../design/super-raft-architecture.md) · [数字员工交互原型](../design/digital-employee.md) · [架构与源码导读](../architecture.md)
 
 **建议分六个阶段，含一个前置验证阶段。P3 是首个完整业务版本。** 到 P3，一条外部请求可以由两种 Router 中的任一种处理，委派到现有 Raft 频道或直派 Worker，最终由 Router 验收、数字员工交付。P4 和 P5 再解决跨任务、跨时间的工作。
 
