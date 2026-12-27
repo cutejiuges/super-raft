@@ -4,27 +4,27 @@
 
 **保留 Raft 的人机协作和任务执行机制。数字员工负责收件与交付，Router 串起同一件工作的多次对话。** 每个执行任务的负责人、进度和结果以 Raft Task 为准。数字员工另外记录为什么做、依据哪些消息、谁验收、最终向谁交付。
 
-建议先验证双端账号能力和 Raft 内部身份，再开放只读会话、问答和任务委派。第一版的终点是一个真实请求能从接收到交付全程追溯。多任务协同、自动化和主动跟进分期上线。
+**首版采用双 CLI 接入。** 钉钉用 DWS，飞书用 lark-cli。授权计算机只运行当前绑定所选的适配器。先用真实测试账号验证收发、续期和 Raft 内部身份，再开放只读会话、问答和任务委派。第一版的终点是一个真实请求能从接收到交付全程追溯。
 
 ## 1. 已确认的产品边界
 
-- **一个工作空间，一个数字员工。** 工作空间对应普通 Raft Server。先选飞书或钉钉，再在指定计算机授权一个数字员工独占的工作账号。产品支持两个平台，同一空间互斥。账号载体待两端分别验证。
+- **一个工作空间，一个数字员工。** 工作空间对应普通 Raft Server。先选飞书或钉钉，再在指定计算机授权一个数字员工独占的工作账号。产品支持两个平台，同一空间互斥。
 - **外部收件，内部协作。** 账号实际收到的群聊、单聊和会议听记都可作为背景，无须读取某位同事的个人账号。外部会话页只读。内部频道、私信、任务讨论和文件仍按 Raft 的方式使用。
 - **原文在空间内共享。** 所有正式成员默认可读数字员工接收的原文。直派给 Worker 的任务继续走 Agent 间私信，成员在任务详情中只能查看与该任务明确关联的会话和执行记录。
 - **Router 可选，职责统一。** 服务端内置 Loop 和机器注册的 Agent 可以在同一空间同时使用。机器 Agent 可以做 Router，也可做 Worker。内置 Router 永远不能作为 Worker。
 - **先判断，再行动。** 任何能联系数字员工的人都可提出明确、低风险、职责内的请求。信息不全先问发起人，越权或关键决策交给工作空间负责人。旁听到某人被分配工作时，先私下提醒当事人，确认后才代为执行。
 - **交付有独立状态。** Router 验收结果，在允许范围内决定回原会话、私聊或发到指定群。数字员工按生效策略直接发送或进入审核队列。频道里的普通发言不触发这条交付路径。
 
-以下结构、阶段和技术选型是工程建议。原型用于走查流程，布局、字段、默认值、阈值和交互文案在相应阶段确定。
+各平台可开放的能力以 P0 实测为准。原型用于走查流程，布局、字段、默认值、阈值和交互文案在相应阶段确定。
 
 ## 2. 总体架构
 
-建议沿用当前 TypeScript 工程、Raft Server、PostgreSQL、Web、Computer 和 Daemon。第一版把新增逻辑放进现有进程。图中的模块是职责边界，可以独立测试，无需分别部署。
+沿用当前 TypeScript 工程、Raft Server、PostgreSQL、Web、Computer 和 Daemon。平台 CLI 作为授权计算机上的子进程运行。图中的服务端模块可以独立测试，无需分别部署。
 
 ```mermaid
 flowchart TB
     IM["飞书或钉钉 · 数字员工专属账号"]
-    Adapter["平台适配器 · 授权机器 / 官方回调入口"]
+    Adapter["授权计算机 · Daemon 托管 DWS 或 lark-cli"]
     IM -->|"消息、听记、回执"| Adapter
     subgraph S["Super-Raft Server"]
         Inbox["收件 · 去重、排序、上下文"]
@@ -66,7 +66,7 @@ Web 从服务端读取会话、请求、任务和发送记录。页面关闭后�
 | --- | --- | --- |
 | 空间、成员、频道 | [数据模型](../../packages/server/src/db/schema.ts) 中的 `servers`、`serverMembers`、`agents`、`channels` 和 [频道访问控制](../../packages/server/src/services/channelService.ts) | **复用**空间、成员、频道与权限。**新增**独立账号绑定和原文访问范围。外部发起人无须成为 Raft 用户。 |
 | 计算机和 Agent | [机器控制权限](../../packages/server/src/services/computerControlAuthorization.ts)、[AgentOrchestrator](../../packages/server/src/services/agentOrchestrator.ts)、[机器双向协议](../../packages/shared/src/index.ts) | **复用**挂载、在线检测、机器命令路由和 Agent 生命周期。**扩展**账号授权、能力上报、采集和发送命令。授权机器与 Worker 所在机器可以不同。 |
-| 飞书与钉钉 | [IM 桥接定义](../../packages/shared/src/imBridges.ts) 当前列出 Slack 和飞书。[飞书事件解析](../../packages/server/src/services/feishuBridgeEvents.ts) 和 [发送结果分类](../../packages/server/src/services/feishuBridgeSendOutcome.ts) 有可提取的协议逻辑 | **按载体复用**兼容的解析、错误分类和测试。**新增**独立账号的群聊、单聊、历史、听记、授权与回执适配。当前仓库未找到可直接复用的钉钉业务适配器。 |
+| 飞书与钉钉 | [IM 桥接定义](../../packages/shared/src/imBridges.ts) 当前列出 Slack 和飞书。[飞书事件解析](../../packages/server/src/services/feishuBridgeEvents.ts) 和 [发送结果分类](../../packages/server/src/services/feishuBridgeSendOutcome.ts) 有可提取的协议逻辑 | **复用**兼容的解析、错误分类和测试。**新增** DWS 与 lark-cli 适配器，使用数字员工自己的用户授权。原飞书桥接的机器人凭据与群绑定保持独立。 |
 | 会话与桥接 | [飞书入站](../../packages/server/src/services/feishuBridgeIngress.ts) 按已配对的群处理，[普通消息出站](../../packages/server/src/services/externalDeliveryOutboxService.ts) 面向频道绑定 | **新增**独立收件和发件记录。保留老桥接，数字员工接入不会创建 IM 群和 Raft 频道的同步关系。 |
 | Router | [机器 Agent 的运行与收件](../../packages/server/src/services/agentInboxItems.ts)、[Daemon 凭据代理](../../packages/daemon/src/agentCredentialProxy.ts)、[运行时供应服务](../../packages/server/src/services/agentRuntimeProviderService.ts) | **扩展**机器 Agent 的受限路由调用。**新增**服务端模型调用、Loop、请求调度、结果验收。已有运行时供应服务承担的工作与服务端推理循环不同。 |
 | 委派与协作 | [任务服务](../../packages/server/src/services/taskService.ts)、[任务会话](../../packages/server/src/services/taskConversationService.ts)、[指派通知](../../packages/server/src/services/taskConversationNotice.ts)、[看板](../../packages/web/src/components/task/tasksPage/) | **复用**创建、指派、认领、流转、任务讨论和看板。**扩展**来源回链、任务回报和执行详情。**新增**请求与任务关系及 Router 验收记录。 |
@@ -106,20 +106,33 @@ Web 从服务端读取会话、请求、任务和发送记录。页面关闭后�
 
 ## 5. 从收件到判断
 
-### 5.1 账号接入
+### 5.1 双 CLI 接入
 
-1. 在工作空间选择平台和授权计算机，再发起该平台支持的授权流程。服务端校验空间、机器当前挂载关系和操作权限，完成授权后核对实际租户与账号。并发授权靠数据库唯一约束保证最多一个有效绑定。
-2. 账号适配器声明实际支持的能力，包括群聊、单聊、增量与历史、听记、提及事件、引用、表情、发送和回执核对。机器侧授权优先让凭据保留在持有授权的一侧，服务端保存引用和状态。需要服务端接收官方回调时，先验证来源，再归入相同绑定。
-3. 两个平台都走相同的收件与交付协议。接入载体、历史范围、听记就绪通知和可发送目标需要分别实测。缺少某项能力时明确标示限制，例如缺少提及事件就保留常规增量同步。若无法满足账号独立性或必要消息覆盖，记录平台缺口，不宣称该端已接通。
-4. 换绑时先停止旧授权的采集和发送，切换绑定版本。旧机器迟到事件、旧草稿和旧任务回报只能归档到原版本。不同账号之间隔离会话、内部私信身份和业务记忆。仅迁移同一账号的授权机器时，核实账号一致后移交游标，并失效旧机器的执行权。
+**选型依据。** 每个空间只需为一个账号持续收发。首版复用两端官方 CLI 的设备登录、凭据存储、按需刷新和并发刷新协调能力，由 Super-Raft 统一管理绑定、采集进度和交付权限。下表列出 P0 的验证基线，实际开通条件、权限和覆盖范围按平台分别记录。
 
-**计算机、运行机器和账号各自有标识。** 绑定关联 `computers.id`，运行时根据当前挂载解析 `computers.machineId`，再按 `agents.machineId` 找到对应的执行环境。机器被移交、撤销或离线时分别重新检查授权。内置 Router 仍可处理已有资料，依赖离线机器的采集或发送显示等待恢复。
+| 环节 | [钉钉 DWS v1.0.74](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.74/README_zh.md) | [飞书 lark-cli v1.0.102](https://github.com/larksuite/cli/releases/tag/v1.0.102) |
+| --- | --- | --- |
+| 首次授权 | 组织开通后通过 `dws auth login --device` 授权。绑定后显式指定 `--profile <corpId:userId>`。 | 配置应用及所需权限，使用[两步设备登录](https://github.com/larksuite/cli/blob/v1.0.102/skills/lark-shared/references/lark-shared-identity-and-permissions.md)。核对应用、租户和用户，业务调用固定 `--profile` 和 `--as user`。 |
+| 续期与诊断 | [业务命令按需刷新](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.74/internal/auth/oauth_provider.go)。`auth status --readonly` 仅读本地快照，分别判断当前令牌、刷新令牌和读取错误。 | [用户请求按需刷新](https://github.com/larksuite/cli/blob/v1.0.102/internal/auth/uat_client.go)。登录后检查 `refresh_token_issued`。仅有 `offline_access` [仍可能无法续期](https://github.com/larksuite/cli/blob/v1.0.102/internal/auth/no_refresh_token.go)，还要核对应用安全设置和已发布版本。 |
+| 消息与 @ | 按权限订阅[个人消息事件](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.74/skills/multi/dingtalk-event/SKILL.md)，分别覆盖 `all-direct`、`all-group`，可用 `at-me` 加速。定时按时间窗用 [`chat message list-all`](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.74/skills/multi/dingtalk-chat/SKILL.md) 补漏。 | [`im +chat-list --types p2p,group`](https://github.com/larksuite/cli/blob/v1.0.102/skills/lark-im/references/lark-im-chat-list.md) 发现会话，优先拉取活跃会话，定期遍历全部页。[接收消息事件](https://github.com/larksuite/cli/blob/v1.0.102/events/im/register.go) 限机器人身份。用户账号用 `--is-at-me` 搜索加速，不承诺实时推送。 |
+| 正文与分页 | 指定会话用 `chat +chat-messages` 补查。核对时间范围、分页和结果完整性。 | 通过 [`lark-cli api`](https://github.com/larksuite/cli/blob/v1.0.102/cmd/api/api.go) 调用固定的[消息列表接口](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/list)，保留分页字段。话题单独跟踪和补页，避免[快捷命令自动展开上限](https://github.com/larksuite/cli/blob/v1.0.102/shortcuts/im/convert_lib/thread.go)造成遗漏。 |
+| 会议听记 | [听记创建和默认纪要首次生成](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.74/skills/multi/dingtalk-event/references/event-minutes.md)是不同事件。按 ID 取正文，定期搜索本人和共享听记，复查重新生成与人工修订。 | [妙记生成事件](https://github.com/larksuite/cli/blob/v1.0.102/events/minutes/register.go)支持用户身份。按时间窗搜索补漏，分开核实[逐字稿与智能纪要](https://github.com/larksuite/cli/blob/v1.0.102/skills/lark-meeting/SKILL.md)的可见性和内容。 |
+
+**何时考虑 SDK。** 飞书 [Node SDK](https://github.com/larksuite/node-sdk/blob/210f32a5b245235074fca8b56f760349430808f5/client/access-token.ts) 能在进程内调用接口并刷新令牌，便于复用连接和处理大文件。采用它还需负责跨进程协调、重启后的凭据恢复和重新授权。钉钉 [IM SDK](https://cdn.jsdelivr.net/npm/@alicloud/dingtalk@2.2.60/src/im_1_0/client.ts) 与 [Stream SDK](https://github.com/open-dingtalk/dingtalk-stream-sdk-nodejs) 尚未验证能覆盖 DWS 的普通群消息、单聊和跨会话历史正文。若实测瓶颈来自进程启动或批量传输，或未来需要集中托管多账号，再按平台评估替换适配器。权限、事件身份和搜索索引延迟仍受平台限制。
+
+#### 授权、运行与换绑
+
+1. **Computer 准备依赖。** 用户从计算机页面发起授权，Server 先校验空间、挂载关系和操作权限。Computer 按所选平台和机器架构准备固定版本的官方可执行文件，校验来源与摘要，支持回退。用户无需手工安装 CLI。绑定关联 `computers.id`，执行时按当前挂载解析 `computers.machineId`。Worker 可以在其他机器运行。
+2. **Daemon 托管调用。** 只接受约定的授权、状态、采集和交付操作，使用固定可执行路径、参数模板和允许的 API 路径。解析结构化输出，同时检查退出码、业务结果和分页。按 [DWS 子进程协议](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.74/docs/event-subprocess-contract.md)管理常驻订阅，区分本地就绪和上游连接，断线后重连并补采。Router 和 Worker 均无通用 CLI 执行入口。
+3. **每份授权只有一个续期方。** 登录与运行使用相同的隔离环境。令牌留在授权机器，由对应 CLI 保存和续期，Server 仅保存身份引用与状态。配置名用于选择账号，同机 Agent 的命令执行环境须与凭据、进程和听记临时文件隔离，必要时使用独立系统用户或专用机器。临时文件用后清理。切换适配器先停旧实例再授权，避免竞争使用[一次性刷新令牌](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/refresh-user-access-token-v3)。
+4. **Server 确认绑定。** 授权完成后复核挂载关系、操作权限和实际租户与账号，用数据库唯一约束保证每空间最多一个生效绑定。分别记录身份、能否续期、消息与听记读取、发送和回执核对能力。权限不足、临时离线和需重新授权分开显示。身份不符或机器控制权发生变化时暂停收发，复核通过后恢复，禁止回落到默认账号或机器人。机器离线时，内置 Router 仍可处理已有资料。
+5. **换绑先撤销旧执行权。** 停止旧绑定的采集和发送，推进绑定版本。迟到事件、旧草稿和旧任务回报只能归档到原版本。不同账号之间隔离会话、内部私信身份和业务记忆。仅迁移同一账号的授权机器时，核实账号一致后移交游标。
 
 ### 5.2 收件、去重与上下文
 
 - **消息与听记独立采集。** 分别配置范围、周期和单批数量。平台事件与定时拉取共用入站逻辑。收到 @ 只提前同步相关会话，触发和授权规则保持不变。会议听记按会议、文档及版本保存，未生成完整内容时等待下一次同步。
-- **先存后处理。** 将来源标识、外部会话、作者、原始时间、引用、提及、附件引用和版本转成统一记录。平台事件 ID 消除回调重投，外部对象 ID 和版本合并回调与拉取的重复项。拉取按来源保存游标，在每批数据入库的事务中推进。提前到达的回调不能越过尚未拉取的区间。
-- **保持上下文顺序。** 同一会话按来源顺序判断，跨会话并发。历史补采默认只补背景。编辑、撤回、听记修订和晚到消息保留版本，影响待执行要求时重新判断。数字员工自己的发送回声仅补实收状态，避免循环回复。
+- **先存后处理。** 将来源标识、外部会话、作者、原始时间、引用、提及、附件引用和版本转成统一记录。绑定内按平台事件 ID 去重，再按来源、外部对象 ID 与版本合并事件和拉取结果。每页入库时在同一事务保存分页进度，读完整个时间窗才推进同步截止时间。提前到达的事件和 @ 搜索结果不能跳过未读区间。
+- **保持上下文顺序。** 同一会话按来源顺序判断，跨会话并发。首次导入的历史只补背景。启用处理后因断线漏收的新消息，恢复时按生效策略补判一次。编辑、撤回、听记修订和晚到消息保留版本，影响待执行要求时重新判断。数字员工自己的发送回声仅补实收状态，避免循环回复。
 - **每次判断都能回溯。** 记录当时可见的消息范围、相关引用、未完成事项和引用的笔记版本。摘要可以重算，原始记录按保留策略保存。只采集、规则跳过、Router 判断无需处理分别标注，避免将未运行误显示为模型结论。
 
 ### 5.3 会话策略
@@ -193,7 +206,7 @@ Router 按交付目标汇总必要成果。多任务中某一项失败时，只�
 
 - 冻结发送身份、目标、内容、附件、引用和来源版本。审核只对该版本有效。修改正文、改接收方或关键来源变化后，旧批准失效。审核页只审核 Agent 生成的内容。
 - 发送前复核账号绑定版本、会话暂停、当前授权、主动发送开关、来源与目标策略。任一方禁止则阻止，任一方要求审核则进入队列。主动通知关闭时不主动联系，正常响应仍按回复策略处理。
-- 同一目标的投递按顺序执行。按交付版本生成稳定发送标识，机器在真正发送前再次校验有效版本。收到明确成功回执才记为「发送成功」，不表示对方已读。结合外部消息 ID 合并平台回声。
+- 同一目标的投递按顺序执行。按交付版本生成稳定发送标识，授权机器在调用 CLI 前再次校验绑定版本、实际账号和目标。接口支持幂等键时传入同一标识。仅凭进程正常退出不能确认送达，收到平台明确成功回执才记为「发送成功」，不表示对方已读。结合外部消息 ID 合并平台回声。
 - 参考 [Raft 外发结果类型](../../packages/server/src/services/externalDeliveryWorkerService.ts) 区分成功、限流、明确失败和结果未知。确认未发送才可按策略重试。网络断开且平台可能已接受时先查回执，平台无法核对则交给人工确认，禁止盲目重发。已交给平台的动作无法保证被急停撤销。
 - 「无需处理」不执行也不外发。「无需回复」允许任务完成但不另发文字。启用表情反馈时，只更新对应原消息上的反应。表情失败单独记录，不将其当作任务失败或正文发送成功。
 
@@ -239,7 +252,7 @@ Router 按交付目标汇总必要成果。多任务中某一项失败时，只�
 | --- | --- |
 | [shared](../../packages/shared/src/) | 共用平台能力、来源、路由决定、委派回报、发送回执和机器协议。命令携带绑定版本、操作标识和有效期，按能力协商兼容旧机器。 |
 | [server](../../packages/server/src/) | 新增数字员工领域模块和受权限约束的读写入口。账号绑定、采集、Router、委派和发件分开组织。通过现有服务访问 Raft 资源，沿用 PostgreSQL 事务与实时推送。 |
-| [computer](../../packages/computer/src/) 与 [daemon](../../packages/daemon/src/) | Computer 延续安装、挂载与生命周期管理。Daemon 承接机器侧适配器和机器 Router 调用。普通 Worker 使用原 Agent 运行环境。 |
+| [computer](../../packages/computer/src/) 与 [daemon](../../packages/daemon/src/) | Computer 管理挂载、官方 CLI 的版本与校验。Daemon 参考[子进程管理](../../packages/daemon/src/drivers/runtimeChild.ts)实现两个受限适配器。账号操作与机器 Router、Worker 运行环境隔离。 |
 | [web](../../packages/web/src/) | 新增只读会话、请求详情和审核入口。扩展[侧栏](../../packages/web/src/features/sidebar/Sidebar.tsx)、[计算机详情](../../packages/web/src/features/computer/MachineDetailPanel.tsx)、[设置](../../packages/web/src/features/settings/)与[任务详情](../../packages/web/src/components/task/TaskConversationDialog.tsx)。保留[频道](../../packages/web/src/features/channel/ChatPanel.tsx)原生输入体验。 |
 | [cli](../../packages/cli/) 与 [raft-sdk](../../packages/raft-sdk/) | 现有查任务、认领和更新继续可用。补充受限的任务回报能力，传递可见成果与问题。普通 Worker 无数字员工外发权限。 |
 
@@ -256,7 +269,7 @@ Web 的消息、待审、请求、委派和发送视图都从同一套关联记�
 
 | 最晚确定时间 | 问题 | 取舍依据 |
 | --- | --- | --- |
-| 接入验证 | 两个平台实际采用哪种账号载体，授权和回调分别运行在哪里 | 能否以独立账号覆盖群聊、单聊、听记与指定目标发送，能否稳定续授权和核实回执。 |
+| 接入验证 | DWS 与 lark-cli 在目标租户的最小权限、消息覆盖与长期运行能力 | 按[双 CLI 验证计划](../roadmap/super-raft.md#p0-双-cli-与-raft-边界验证)核对首次私聊、普通群消息、听记、自动续期、断线恢复、发送署名和回执。 |
 | 接入验证 | 受限内部身份如何接入现有 Agent 类型和频道权限 | 验证能发布摘要、建单、进入直派私信，同时没有运行、认领和滥用凭据的入口。 |
 | 只读试点 | 历史范围、离职和撤回处理、审核角色 | 正式成员默认可读已确定。按实际信息治理需求决定时间范围和管理动作。 |
 | Router 试点 | 模型、上下文预算、不同运行时的隔离和超时策略 | 用同一批脱敏请求比较判断一致性、延迟、成本与越权拒绝。 |
